@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Neon Maze Puzzle</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+/* GLOBAL */
+body {
+    margin: 0;
+    background: #111;
+    font-family: "Segoe UI", sans-serif;
+    color: white;
+    overflow-x: hidden;
+    touch-action: none;
+    transition: background 0.3s, color 0.3s;
+}
+body.light-mode { background: #f0f0f0; color: #111; }
+
+/* WELCOME PAGE */
+#welcomePage {
+    position: fixed; inset: 0;
+    background: #111;
+    display: flex; flex-direction: column;
+    justify-content: center; align-items: center;
+    text-align: center; padding: 20px;
+}
+body.light-mode #welcomePage { background: #f0f0f0; color: #111; }
+#welcomePage h1 { font-size: 2.3rem; }
+#welcomePage p { opacity: 0.8; max-width: 400px; }
+#welcomeBtn {
+    margin-top: 25px; padding: 12px 26px;
+    background: #0078ff; border: none; border-radius: 8px;
+    color: white; font-size: 18px;
+}
+
+/* GAME AREA */
+#gameWrapper {
+    padding-top: 30px; padding-bottom: 100px;
+    opacity: 0; pointer-events: none; transition: 0.5s;
+    text-align: center;
+}
+#gameWrapper.active { opacity: 1; pointer-events: auto; }
+
+/* GRID */
+:root { --cell: 50px; } /* BIGGER BOX */
+@media(max-width:600px){:root{--cell:35px;}}
+#maze { display: grid; gap: 2px; justify-content: center; margin-top: 15px; }
+
+/* CELLS */
+.cell {
+    width: var(--cell); height: var(--cell);
+    background: #303030; border-radius: 6px;
+    transition: 0.15s, box-shadow 0.3s;
+}
+body.light-mode .cell { background: #ffffff; }
+
+.wall { background: #1b1b1b; }
+body.light-mode .wall { background: #d0d0d0; }
+
+.start { background: #2b8dff; box-shadow:0 0 12px #2b8dff; }
+body.light-mode .start { background:#0078ff; box-shadow:0 0 12px #0078ff; }
+
+.end { background: #ff5050; box-shadow:0 0 12px #ff5050; }
+body.light-mode .end { background:#ff5050; box-shadow:0 0 12px #ff5050; }
+
+.path { background: #00ff80 !important; box-shadow:0 0 16px #00ff80; }
+body.light-mode .path { background: #00c853 !important; box-shadow:0 0 16px #00c853; }
+
+/* BOTTOM NAV */
+#bottomNav {
+    position: fixed; bottom: 0; width: 100%;
+    background: #151515; padding: 12px 8px;
+    display: flex; justify-content: space-around; border-top: 2px solid #222;
+    z-index: 999;
+}
+body.light-mode #bottomNav { background:#e0e0e0; border-top:2px solid #bbb; }
+.nav-btn {
+    flex:1; margin:0 6px; padding:10px;
+    background:#0078ff; border-radius:6px; border:none;
+    color:white; font-size:15px;
+}
+body.light-mode .nav-btn { background:#0078ff; color:white; }
+
+/* CONFETTI */
+.confetti-piece {
+    position:absolute; width:6px; height:6px; pointer-events:none; opacity:0.9;
+    animation: confetti-fall 1s linear forwards;
+}
+@keyframes confetti-fall {
+    0% { transform:translateY(0) rotate(0deg); }
+    100% { transform:translateY(300px) rotate(360deg); opacity:0; }
+}
+</style>
+</head>
+<body>
+
+<!-- WELCOME PAGE -->
+<div id="welcomePage">
+    <h1>Neon Maze Puzzle</h1>
+    <p>Drag from Start to End using your finger. Navigate each maze level!</p>
+    <button id="welcomeBtn" onclick="startGame()">Start</button>
+</div>
+
+<!-- GAME AREA -->
+<div id="gameWrapper">
+    <h2 id="levelTitle">Level 1</h2>
+    <div id="maze"></div>
+</div>
+
+<!-- BOTTOM NAV -->
+<div id="bottomNav">
+    <button class="nav-btn" onclick="restartLevel()">Restart</button>
+    <button class="nav-btn" onclick="nextLevel()">Skip</button>
+    <button class="nav-btn" onclick="goHome()">Home</button>
+    <button class="nav-btn" onclick="toggleTheme()">Light/Dark</button>
+</div>
+
+<script>
+// ---------- LEVELS ----------
+// 20 solvable levels (S=start, E=end, 1=wall, 0=path)
+const levels = [
+["S0000","11100","00000","00110","0000E"],
+["S01000","01110","00010","11110","0000E"],
+["S000100","011110","010010","010110","00000E"],
+["S00000","011110","000010","011110","010000","01000E"],
+["S0100100","0111010","0000010","1110110","000000E"],
+["S0001000","0111010","0100010","0101110","00000E0"],
+["S00000","11110","00010","01110","0000E"],
+["S01000","01110","01010","01010","000E0"],
+["S00010","11110","01000","01110","0000E"],
+["S00000","01110","01010","11110","000E"],
+["S010000","011101","000001","011101","00000E"],
+["S0001000","0111010","0100010","0101110","00000E0"],
+["S00000","11110","00010","01110","0000E"],
+["S01000","01110","01010","01010","000E0"],
+["S00010","11110","01000","01110","0000E"],
+["S00000","01110","01010","11110","000E"],
+["S010000","011101","000001","011101","00000E"],
+["S0001000","0111010","0100010","0101110","00000E0"],
+["S00000","11110","00010","01110","0000E"],
+["S01000","01110","01010","01010","000E0"]
+];
+
+let currentLevel = 0;
+let grid=[], rows, cols;
+let isDragging=false, lastCell=null;
+
+// ---------- START GAME ----------
+function startGame(){
+    document.getElementById("welcomePage").style.display="none";
+    document.getElementById("gameWrapper").classList.add("active");
+    loadLevel(currentLevel);
+}
+function goHome(){
+    document.getElementById("gameWrapper").classList.remove("active");
+    document.getElementById("welcomePage").style.display="flex";
+}
+function restartLevel(){ loadLevel(currentLevel); }
+function nextLevel(){ currentLevel=(currentLevel+1)%levels.length; loadLevel(currentLevel); }
+
+// ---------- LOAD LEVEL ----------
+function loadLevel(lvl){
+    const layout = levels[lvl];
+    rows = layout.length;
+    cols = layout[0].length;
+    const maze = document.getElementById("maze");
+    maze.style.gridTemplateColumns = `repeat(${cols}, var(--cell))`;
+    maze.innerHTML = "";
+    grid=[];
+    for(let r=0;r<rows;r++){
+        const rowArr=[];
+        for(let c=0;c<cols;c++){
+            const cell=document.createElement("div");
+            cell.classList.add("cell");
+            const char=layout[r][c];
+            if(char==="S") cell.classList.add("start");
+            else if(char==="E") cell.classList.add("end");
+            else if(char==="1") cell.classList.add("wall");
+            maze.appendChild(cell);
+            rowArr.push(cell);
+            cell.dataset.row=r;
+            cell.dataset.col=c;
+        }
+        grid.push(rowArr);
+    }
+    lastCell=null;
+    isDragging=false;
+    document.getElementById("levelTitle").innerText="Level "+(lvl+1);
+    enableDrag();
+}
+
+// ---------- TOUCH DRAG ----------
+function enableDrag(){
+    const maze=document.getElementById("maze");
+    maze.addEventListener("touchstart", e=>{
+        const cell=getCellFromTouch(e);
+        if(!cell) return;
+        if(cell.classList.contains("start")){
+            isDragging=true;
+            lastCell=cell;
+            cell.classList.add("path");
+        }
+    });
+    maze.addEventListener("touchmove", e=>{
+        if(!isDragging) return;
+        const cell=getCellFromTouch(e);
+        if(!cell || cell===lastCell || !isAdjacent(cell,lastCell)) return;
+        if(cell.classList.contains("wall")) return;
+        if(!cell.classList.contains("path")){
+            cell.classList.add("path");
+            lastCell=cell;
+            if(cell.classList.contains("end")) levelComplete();
+        }
+    });
+    document.addEventListener("touchend", ()=>{ isDragging=false; });
+}
+
+function getCellFromTouch(e){
+    const touch=e.touches[0];
+    const el=document.elementFromPoint(touch.clientX,touch.clientY);
+    return (el && el.classList.contains("cell"))? el : null;
+}
+function isAdjacent(a,b){
+    if(!a||!b) return false;
+    const r1=parseInt(a.dataset.row), c1=parseInt(a.dataset.col);
+    const r2=parseInt(b.dataset.row), c2=parseInt(b.dataset.col);
+    return (Math.abs(r1-r2)+Math.abs(c1-c2)===1);
+}
+
+// ---------- LEVEL COMPLETE EFFECT ----------
+function levelComplete(){
+    isDragging=false;
+    showConfetti();
+    glowPath();
+    setTimeout(()=>nextLevel(),800);
+}
+function glowPath(){
+    grid.flat().forEach(c=>{
+        if(c.classList.contains("path")){
+            c.style.transition="0.1s";
+            c.style.transform="scale(1.2)";
+            setTimeout(()=>c.style.transform="scale(1)",100);
+        }
+    });
+}
+function showConfetti(){
+    const colors=["#ff5050","#00ff80","#ffeb3b","#0078ff","#ff00ff"];
+    for(let i=0;i<50;i++){
+        const conf=document.createElement("div");
+        conf.className="confetti-piece";
+        conf.style.backgroundColor=colors[Math.floor(Math.random()*colors.length)];
+        conf.style.left=Math.random()*window.innerWidth+"px";
+        conf.style.top=Math.random()*window.innerHeight/2+"px";
+        conf.style.width=conf.style.height=(Math.random()*6+4)+"px";
+        document.body.appendChild(conf);
+        setTimeout(()=>conf.remove(),1000);
+    }
+}
+
+// ---------- THEME TOGGLE ----------
+function toggleTheme(){
+    document.body.classList.toggle("light-mode");
+    localStorage.setItem("maze-theme",document.body.classList.contains("light-mode")?"light":"dark");
+}
+if(localStorage.getItem("maze-theme")==="light") document.body.classList.add("light-mode");
+</script>
+</body>
+</html>
